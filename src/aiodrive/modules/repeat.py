@@ -1,11 +1,11 @@
 import asyncio
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterator
 from time import time
 
 
-async def repeat_periodically(min_interval: float, /) -> AsyncIterable[None]:
+async def repeat_periodically(min_interval: float, /) -> AsyncIterator[None]:
     """
-    Create an iterable that yields periodically.
+    Create an iterator that yields periodically.
 
     The first iteration happens immediately.
 
@@ -16,7 +16,7 @@ async def repeat_periodically(min_interval: float, /) -> AsyncIterable[None]:
 
     Returns
     -------
-    AsyncIterable[None]
+    AsyncIterator[None]
     """
 
     while True:

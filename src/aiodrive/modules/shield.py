@@ -138,7 +138,7 @@ class ShieldContext:
 
     self._initial_cancellation_count = current_task.cancelling()
 
-  async def shield[T](self, awaitable: Awaitable[T], /, *, shield_count: int = 1) -> T:
+  async def shield_wait[T](self, awaitable: Awaitable[T], /, *, shield_count: int = 1) -> T:
     """
     Shield and await a given awaitable, taking into account the existing
     cancellation request count at the time of instantiation.

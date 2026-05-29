@@ -5,7 +5,7 @@ from .shield import ShieldContext
 
 
 @contextlib.asynccontextmanager
-async def cleaned_up(callback: Callable[[], Awaitable[None]], /):
+async def cleaned_up[**P](callback: Callable[P, Awaitable[None]], /, *args: P.args, **kwargs: P.kwargs):
   """
   Create a context manager that calls the given asynchronous callback when
   exiting the context.
@@ -28,7 +28,7 @@ async def cleaned_up(callback: Callable[[], Awaitable[None]], /):
   try:
     yield
   finally:
-    await context.shield(callback())
+    await context.shield_wait(callback(*args, **kwargs))
 
 
 __all__ = [

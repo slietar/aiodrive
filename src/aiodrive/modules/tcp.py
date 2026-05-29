@@ -108,7 +108,7 @@ class TCPServer:
         ))
       finally:
         writer.close()
-        await context.shield(writer.wait_closed())
+        await context.shield_wait(writer.wait_closed())
 
     server = await asyncio.start_server(handle_connection_sync, host, port)
 
@@ -124,7 +124,7 @@ class TCPServer:
 
           server.close()
     finally:
-      await context.shield(server.wait_closed())
+      await context.shield_wait(server.wait_closed())
 
 
 __all__ = [

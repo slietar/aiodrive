@@ -133,7 +133,7 @@ class ThreadsafeCondition:
     try:
       await future
     finally:
-      await context.shield(self.lock.acquire_async())
+      await context.shield_wait(self.lock.acquire_async())
 
   async def __aenter__(self):
     await self.lock.acquire_async()

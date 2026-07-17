@@ -100,15 +100,27 @@ class Process:
       try:
         code = await self._proc.wait()
       except asyncio.CancelledError:
-        self._proc.send_signal(first_signal)
+        try:
+          self._proc.send_signal(first_signal)
+        except ProcessLookupError:
+          code = await self._proc.wait()
+        else:
+          while True:
+            try:
+              code = await self._proc.wait()
+            except asyncio.CancelledError:
+              try:
+                self._proc.send_signal(subsequent_signals)
+              except ProcessLookupError:
+                code = await self._proc.wait()
+                break
+            else:
+              break
 
-        while True:
-          try:
-            code = await self._proc.wait()
-          except asyncio.CancelledError:
-            self._proc.send_signal(subsequent_signals)
-          else:
-            break
+        if code != 0:
+          raise ProcessTerminatedException(code)
+
+        raise
 
       if code != 0:
         raise ProcessTerminatedException(code)
@@ -155,6 +167,7 @@ async def start_process(
   if isinstance(command, str):
     proc = await asyncio.create_subprocess_shell(
       command,
+      cwd=cwd,
       env=env,
       stdin=stdin,
       stdout=stdout,

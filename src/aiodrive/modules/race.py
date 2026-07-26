@@ -1,8 +1,10 @@
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Iterable
 from typing import Literal, overload
 
 from ..internal.future import ensure_future
+from .cancel import suppress
 from .gather import gather
 
 
@@ -74,7 +76,10 @@ async def race(*awaitables: Awaitable | Iterable[Awaitable]):
     for task in tasks:
       task.cancel(e.args[0] if e.args else None)
 
-    await gather(tasks, sensitive=False)
+    # Using contextlib.suppress() as CancelledError is re-raised anyway
+    with contextlib.suppress(asyncio.CancelledError):
+      await gather(tasks, sensitive=False)
+
     raise
 
   winning_task = next(iter(done_tasks))
@@ -82,7 +87,9 @@ async def race(*awaitables: Awaitable | Iterable[Awaitable]):
   for task in pending_tasks:
     task.cancel('Other task completed in race()')
 
-  await gather(pending_tasks, sensitive=False)
+  with suppress(asyncio.CancelledError):
+    await gather(pending_tasks, sensitive=False)
+
   return tasks.index(winning_task), winning_task.result()
 
 

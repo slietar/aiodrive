@@ -107,7 +107,7 @@ class Process:
         else:
           while True:
             try:
-              code = await self._proc.wait()
+              _, _ = await self._proc.communicate()
             except asyncio.CancelledError:
               try:
                 self._proc.send_signal(subsequent_signals)
@@ -115,6 +115,9 @@ class Process:
                 code = await self._proc.wait()
                 break
             else:
+              code = self._proc.returncode
+              assert code is not None
+
               break
 
         if code != 0:

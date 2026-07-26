@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv6Address
 from typing import Optional, override
 
+from .cancel import suppress
 from .checkpoint import suspend
 from .handle import using_pending_daemon_handle
 from .shield import ShieldContext
@@ -108,7 +109,9 @@ class TCPServer:
         ))
       finally:
         writer.close()
-        await context.shield_wait(writer.wait_closed())
+
+        with suppress(ConnectionError):
+          await context.shield_wait(writer.wait_closed())
 
     server = await asyncio.start_server(handle_connection_sync, host, port)
 

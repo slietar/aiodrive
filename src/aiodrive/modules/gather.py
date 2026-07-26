@@ -3,10 +3,15 @@ from collections.abc import Awaitable, Iterable
 from typing import overload
 
 from ..internal.future import ensure_future
+from .future_state import FutureState
 
 
 @overload
-async def gather(*, sensitive: bool = ...) -> tuple[()]:
+async def gather(
+  *,
+  sensitive: bool = ...,
+  sequential: bool = ...,
+) -> tuple[()]:
   ...
 
 @overload
@@ -14,6 +19,7 @@ async def gather[T1](
   awaitable1: Awaitable[T1],
   /, *,
   sensitive: bool = ...,
+  sequential: bool = ...,
 ) -> tuple[T1, ...]:
   ...
 
@@ -23,6 +29,7 @@ async def gather[T1, T2](
   awaitable2: Awaitable[T2],
   /, *,
   sensitive: bool = ...,
+  sequential: bool = ...,
 ) -> tuple[T1, T2]:
   ...
 
@@ -33,19 +40,33 @@ async def gather[T1, T2, T3](
   awaitable3: Awaitable[T3],
   /, *,
   sensitive: bool = ...,
+  sequential: bool = ...,
 ) -> tuple[T1, T2, T3]:
   ...
 
 @overload
-async def gather[T](*awaitables: Awaitable[T], sensitive: bool = ...) -> tuple[T, ...]:
+async def gather[T](
+  *awaitables: Awaitable[T],
+  sensitive: bool = ...,
+  sequential: bool = ...,
+) -> tuple[T, ...]:
   ...
 
 @overload
-async def gather[T](awaitables: Iterable[Awaitable[T]], /, *, sensitive: bool = ...) -> tuple[T, ...]:
+async def gather[T](
+  awaitables: Iterable[Awaitable[T]],
+  /, *,
+  sensitive: bool = ...,
+  sequential: bool = ...,
+) -> tuple[T, ...]:
   ...
 
 
-async def gather(*awaitables: Awaitable | Iterable[Awaitable], sensitive: bool = True):
+async def gather(
+  *awaitables: Awaitable | Iterable[Awaitable],
+  sensitive: bool = True,
+  sequential: bool = False,
+):
   """
   Concurrently collect results from multiple awaitables.
 
@@ -54,6 +75,12 @@ async def gather(*awaitables: Awaitable | Iterable[Awaitable], sensitive: bool =
   awaitables
     The awaitables to wait for, as multiple arguments or as an iterable. The
     function returns immediately if the iterable is empty.
+  sequential
+    Whether to run the awaitables sequentially instead of concurrently. If the
+    current task is cancelled, the current awaitable is cancelled and the
+    function raises immediately. If an exception is raised by the current
+    awaitable, remaining awaitables are still executed and all exceptions are
+    raised as a group.
   sensitive
     Whether to cancel other tasks as soon as a task raises an exception.
 
@@ -73,6 +100,25 @@ async def gather(*awaitables: Awaitable | Iterable[Awaitable], sensitive: bool =
     effective_awaitables = awaitables[0]
   else:
     effective_awaitables: Iterable[Awaitable] = awaitables # type: ignore
+
+  if sequential:
+    states = list[FutureState]()
+
+    for awaitable in effective_awaitables:
+      state = await FutureState.absorb_awaitable(awaitable)
+      states.append(state)
+
+      if state.status == "cancelled":
+        raise asyncio.CancelledError
+
+    # The second condition is for the type checker
+    exceptions = [state.exception for state in states if (state.status == "exception") and (state.exception is not None)]
+
+    if exceptions:
+      raise BaseExceptionGroup("", exceptions)
+
+    return tuple(state.result for state in states)
+
 
   cancelled = False
   tasks = [ensure_future(awaitable) for awaitable in effective_awaitables]

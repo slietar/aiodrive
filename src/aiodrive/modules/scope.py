@@ -14,11 +14,21 @@ class Scope:
   cancellation_count: int = field(default=0, init=False)
   task: Optional[Task] = field(repr=False)
 
+  @property
+  def exited(self):
+    return self.task is None
+
   def cancel(self, message: Optional[Any] = None):
     """
     Cancel the current task.
 
     The current task is uncancelled once the scope is exited.
+
+    Returns
+    -------
+    bool
+      True if the task was cancelled, False if the scope has already been
+      exited.
 
     Raises
     ------
@@ -27,10 +37,12 @@ class Scope:
     """
 
     if self.task is None:
-      raise RuntimeError("Scope has already been exited")
+      return False
 
     self.task.cancel(message)
     self.cancellation_count += 1
+
+    return True
 
 
 @contextlib.contextmanager

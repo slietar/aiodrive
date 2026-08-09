@@ -16,6 +16,7 @@ Aiodrive is available on PyPI under the name `aiodrive`.
   - **`amass()`**<br>Create an asynchronous iterator that yields results from awaitables as they complete.
   - **`gather()`**<br>Concurrently collect results from multiple awaitables.
   - **`race()`**<br>Wait for the fastest of a given set of awaitables.
+  - **`structured_task_group()`**<br>Create a `TaskGroup` that raises an exception if there are unfinished tasks when exiting the context.
   - **`volatile_task_group()`**<br>Create a `TaskGroup` that automatically terminates when exiting the context.
 - Managing individual awaitables
   - **`GuaranteedTask`**<br>A variant of `asyncio.Task` that guarantees that the provided awaitable is awaited before any cancellation occurs.

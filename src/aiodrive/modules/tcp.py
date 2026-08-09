@@ -4,13 +4,25 @@ from asyncio import StreamReader, StreamWriter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv6Address
-from typing import Optional, override
+from typing import TYPE_CHECKING, Optional, override
 
 from .cancel import suppress
 from .checkpoint import suspend
 from .handle import using_pending_daemon_handle
 from .shield import ShieldContext
+from .streams import (
+  AsyncReader,
+  AsyncReaderFromStreamReader,
+  AsyncWriter,
+  AsyncWriterFromStreamWriter,
+)
+from .tailscale import AsyncReaderFromTailscaleStream, AsyncWriterFromTailscaleStream
 from .task_group import volatile_task_group
+
+
+if TYPE_CHECKING:
+  from tailscale import Device as TailscaleDevice
+  from tailscale import TcpStream
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,8 +56,8 @@ class Connection:
   client_name: SocketName
   server_name: SocketName
 
-  reader: StreamReader = field(repr=False)
-  writer: StreamWriter = field(repr=False)
+  reader: AsyncReader = field(repr=False)
+  writer: AsyncWriter = field(repr=False)
 
 
 @dataclass(slots=True)
@@ -60,7 +72,8 @@ class TCPServer:
   @using_pending_daemon_handle
   async def listen(
     handler: Callable[[Connection], Awaitable[None]],
-    host: Sequence[str] | str,
+    /,
+    hostname: Sequence[str] | str,
     *,
     port: Optional[int] = None,
   ):
@@ -72,8 +85,8 @@ class TCPServer:
     handler
       A function that is called for each new connection. The connection is
       closed, if not already closed, when the handler returns.
-    host
-      The host or hosts to bind to.
+    hostname
+      The hostname or hostnames to bind to.
     port
       The port to bind to. Defaults to delegating allocation to the operating
       system.
@@ -101,19 +114,21 @@ class TCPServer:
       context = ShieldContext()
 
       try:
-        await handler(Connection(
-          SocketName.parse(writer.transport.get_extra_info('peername')),
-          SocketName.parse(writer.transport.get_extra_info('sockname')),
-          reader,
-          writer,
-        ))
+        await handler(
+          Connection(
+            SocketName.parse(writer.transport.get_extra_info('peername')),
+            SocketName.parse(writer.transport.get_extra_info('sockname')),
+            AsyncReaderFromStreamReader(reader),
+            AsyncWriterFromStreamWriter(writer),
+          ),
+        )
       finally:
         writer.close()
 
         with suppress(ConnectionError):
           await context.shield_wait(writer.wait_closed())
 
-    server = await asyncio.start_server(handle_connection_sync, host, port)
+    server = await asyncio.start_server(handle_connection_sync, hostname, port)
 
     try:
       async with volatile_task_group() as group:
@@ -128,6 +143,73 @@ class TCPServer:
           server.close()
     finally:
       await context.shield_wait(server.wait_closed())
+
+  @staticmethod
+  @using_pending_daemon_handle
+  async def listen_tailscale(
+    handler: Callable[[Connection], Awaitable[None]],
+    /,
+    hostname: str,
+    *,
+    device: 'TailscaleDevice',
+    port: Optional[int] = None,
+  ):
+    """
+    Create a TCP server listening on a Tailscale device.
+
+    Parameters
+    ----------
+    handler
+      A function that is called for each new connection. The connection is
+      closed, if not already closed, when the handler returns.
+    hostname
+      The hostname to bind to.
+    device
+      The Tailscale device to listen on.
+    port
+      The port to bind to. Defaults to delegating allocation to the operating
+      system.
+
+    Returns
+    -------
+    PendingDaemonHandle[TCPServer]
+      A handle that yields the created TCP server. Graceful shutdown of the
+      server is not currently supported by `tailscale-py`.
+    """
+
+    def handle_connection_sync(stream: 'TcpStream'):
+      if sys.version_info >= (3, 14):
+        group.create_task(handle_connection_async(stream), eager_start=True)
+      else:
+        group.create_task(handle_connection_async(stream))
+
+    async def handle_connection_async(stream: 'TcpStream'):
+      client_host, client_port = stream.remote_addr()
+      server_host, server_port = stream.local_addr()
+
+      await handler(
+        Connection(
+          SocketName(client_host, client_port),
+          SocketName(server_host, server_port),
+          AsyncReaderFromTailscaleStream(stream),
+          AsyncWriterFromTailscaleStream(stream),
+        ),
+      )
+
+    async def accept_loop():
+      while True:
+        stream = await server.accept()
+        handle_connection_sync(stream)
+
+    server = await device.tcp_listen((hostname, port if port is not None else 0))
+    server_host, server_port = server.local_addr()
+
+    async with volatile_task_group() as group:
+      group.create_task(accept_loop())
+
+      yield TCPServer(
+        bindings=[SocketName(server_host, server_port)],
+      )
 
 
 __all__ = [
